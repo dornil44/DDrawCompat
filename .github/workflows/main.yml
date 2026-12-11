@@ -1,4 +1,4 @@
-name: Build DDrawCompat v17
+name: Build DDrawCompat v17.1
 on:
   workflow_dispatch:
 jobs:
@@ -11,34 +11,73 @@ jobs:
           ref: v0.7.1
           submodules: recursive
       - uses: microsoft/setup-msbuild@v2
-      - name: Apply v17 shader patch
+      - name: Apply v17.1 shader patch
         shell: pwsh
         run: |
           @'
           from pathlib import Path
+          p=Path('DDrawCompat/D3dDdi/DrawPrimitive.h')
+          s=p.read_text(encoding='utf-8-sig')
+          def replace(s,a,b):
+              assert s.count(a)==1, a
+              return s.replace(a,b,1)
+          s=replace(s,'DrawPrimitive(Device& device);','DrawPrimitive(Device& device);\n\t\t~DrawPrimitive();')
+          s=replace(s,'Device& m_device;','HANDLE m_ww2Shader = nullptr;\n\t\tbool m_ww2Attempted = false;\n\t\tHANDLE beginWw2Test(bool& bound);\n\t\tvoid endWw2Test(bool bound, HANDLE previous, HRESULT drawResult);\n\t\tDevice& m_device;')
+          p.write_text(s,encoding='utf-8')
           p=Path('DDrawCompat/D3dDdi/DrawPrimitive.cpp')
           s=p.read_text(encoding='utf-8-sig')
-          s=s.replace('#include <D3dDdi/Resource.h>', '#include <D3dDdi/Resource.h>\n#include <Shaders/WW2Checker.h>',1)
-          needle='\t\tauto indexCount = getVertexCount(data.PrimitiveType, data.PrimitiveCount);'
-          assert s.count(needle)==1
-          s=s.replace(needle, '\t\tusing ScopeFn = BOOL (__cdecl*)();\n\t\tstatic ScopeFn scope = nullptr;\n\t\tif (!scope && (GetAsyncKeyState(\'G\') & 0x8000))\n\t\t{\n\t\t\tif (auto module = GetModuleHandleW(L"WW2ShadowProbe.dll"))\n\t\t\t\tscope = reinterpret_cast<ScopeFn>(GetProcAddress(module, "WW2GpuScope"));\n\t\t}\n\t\tconst bool checker = !flagBuffer && scope && scope() && data.PrimitiveType >= D3DPT_TRIANGLELIST;\n\t\tif (checker) flushPrimitives();\n' + needle)
-          start=s.index('HRESULT DrawPrimitive::drawIndexed(')
-          end=s.index('HRESULT DrawPrimitive::flush(',start)
-          part=s[start:end]
-          needle='\t\treturn S_OK;'
-          assert part.count(needle)==1
-          part=part.replace(needle, '\t\tif (checker)\n\t\t{\n\t\t\tauto shader = state.createTempPixelShader(reinterpret_cast<const UINT*>(g_psWW2Checker), sizeof(g_psWW2Checker));\n\t\t\tif (shader.shader)\n\t\t\t{\n\t\t\t\tLOG_ONCE("WW2 v17 checker shader created");\n\t\t\t\tstate.setTempPixelShader(shader);\n\t\t\t\tflushPrimitives();\n\t\t\t\tstate.flush();\n\t\t\t}\n\t\t\telse LOG_ONCE("WW2 v17 checker shader creation failed");\n\t\t}\n' + needle)
-          s=s[:start]+part+s[end:]
+          s=replace(s,'#include <D3dDdi/Resource.h>','#include <D3dDdi/Resource.h>\n#include <Shaders/WW2Magenta.h>')
+          needle='\tvoid DrawPrimitive::addSysMemVertexBuffer'
+          code="""\tDrawPrimitive::~DrawPrimitive()
+          \t{
+          \t\tif (m_ww2Shader) m_origVtable.pfnDeletePixelShader(m_device, m_ww2Shader);
+          \t}
+
+          \tHANDLE DrawPrimitive::beginWw2Test(bool& bound)
+          \t{
+          \t\tbound = false;
+          \t\tif (!(GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+          \t\t\t!(GetAsyncKeyState(VK_SHIFT) & 0x8000) || !(GetAsyncKeyState('G') & 0x8000)) return nullptr;
+          \t\tif (!m_ww2Attempted)
+          \t\t{
+          \t\t\tm_ww2Attempted = true;
+          \t\t\tD3DDDIARG_CREATEPIXELSHADER data = {};
+          \t\t\tdata.CodeSize = sizeof(g_psWW2Magenta);
+          \t\t\tHRESULT hr = m_origVtable.pfnCreatePixelShader(m_device, &data, reinterpret_cast<const UINT*>(g_psWW2Magenta));
+          \t\t\tLOG_INFO << "WW2 v17.1.1 create HRESULT=" << hr << " handle=" << data.ShaderHandle;
+          \t\t\tif (SUCCEEDED(hr)) m_ww2Shader = data.ShaderHandle;
+          \t\t}
+          \t\tif (!m_ww2Shader) return nullptr;
+          \t\tHANDLE previous = m_device.getState().getCurrentState().pixelShader;
+          \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, m_ww2Shader);
+          \t\tLOG_ONCE("WW2 v17.1.1 bind HRESULT=" << hr);
+          \t\tbound = SUCCEEDED(hr);
+          \t\treturn previous;
+          \t}
+
+          \tvoid DrawPrimitive::endWw2Test(bool bound, HANDLE previous, HRESULT drawResult)
+          \t{
+          \t\tif (!bound) return;
+          \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, previous);
+          \t\tLOG_ONCE("WW2 v17.1.1 draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
+          \t}
+
+          """
+          s=replace(s,needle,code+needle)
+          a='return m_origVtable.pfnDrawPrimitive(m_device, &data, flagBuffer);'
+          b='bool bound = false;\n\t\tHANDLE previous = data.PrimitiveType >= D3DPT_TRIANGLELIST ? beginWw2Test(bound) : nullptr;\n\t\tHRESULT result = m_origVtable.pfnDrawPrimitive(m_device, &data, flagBuffer);\n\t\tendWw2Test(bound, previous, result);\n\t\treturn result;'
+          s=replace(s,a,b)
+          a='HRESULT result = m_origVtable.pfnDrawIndexedPrimitive2(m_device, &data, 2, m_batched.indices.data(), flagBuffer);'
+          s=replace(s,a,'bool bound = false;\n\t\tHANDLE previous = data.PrimitiveType >= D3DPT_TRIANGLELIST ? beginWw2Test(bound) : nullptr;\n\t\t'+a+'\n\t\tendWw2Test(bound, previous, result);')
           p.write_text(s,encoding='utf-8')
           p=Path('DDrawCompat/DDrawCompat.vcxproj')
           s=p.read_text(encoding='utf-8-sig')
           needle='<FxCompile Include="Shaders\\AlphaBlend.hlsl" />'
-          assert s.count(needle)==1
-          s=s.replace(needle,needle+'\n    <FxCompile Include="Shaders\\WW2Checker.hlsl" />')
+          s=replace(s,needle,needle+'\n    <FxCompile Include="Shaders\\WW2Magenta.hlsl" />')
           p.write_text(s,encoding='utf-8')
-          Path('DDrawCompat/Shaders/WW2Checker.hlsl').write_text('float4 main(float2 pos : VPOS) : COLOR0 { float c = fmod(floor(pos.x / 12.0) + floor(pos.y / 12.0), 2.0); return lerp(float4(0.1,0.1,0.1,1), float4(1,0.1,0.8,1), c); }\n')
-          '@ | Set-Content -Encoding utf8 patch_v17.py
-          python patch_v17.py
+          Path('DDrawCompat/Shaders/WW2Magenta.hlsl').write_text('float4 main() : COLOR0 { return float4(1,0,1,1); }\n')
+          '@ | Set-Content -Encoding utf8 patch_v171.py
+          python patch_v171.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile
         shell: pwsh
@@ -47,6 +86,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: DDrawCompat-v17-x86
+          name: DDrawCompat-v17.1-x86
           path: '**/ddraw.dll'
           if-no-files-found: error
