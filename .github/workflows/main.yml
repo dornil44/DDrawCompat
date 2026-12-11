@@ -1,4 +1,4 @@
-name: Build DDrawCompat v17.2
+name: Build DDrawCompat v18a
 on:
   workflow_dispatch:
 jobs:
@@ -11,7 +11,7 @@ jobs:
           ref: v0.7.1
           submodules: recursive
       - uses: microsoft/setup-msbuild@v2
-      - name: Apply v17.2 shader patch
+      - name: Apply v18a shader patch
         shell: pwsh
         run: |
           @'
@@ -35,7 +35,12 @@ jobs:
 
           \tbool DrawPrimitive::ww2Scope()
           \t{
-          \t\tif (!(GetAsyncKeyState(VK_CONTROL) & 0x8000) || !(GetAsyncKeyState(VK_SHIFT) & 0x8000) || !(GetAsyncKeyState('G') & 0x8000)) return false;
+          \t\tstatic bool enabled = false;
+          \t\tstatic bool wasDown = false;
+          \t\tconst bool down = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState('G') & 0x8000);
+          \t\tif (down && !wasDown) { enabled = !enabled; MessageBeep(enabled ? MB_OK : MB_ICONEXCLAMATION); LOG_INFO << "WW2 v18a enabled=" << enabled; }
+          \t\twasDown = down;
+          \t\tif (!enabled) return false;
           \t\tusing ScopeFn = BOOL (__cdecl*)();
           \t\tstatic ScopeFn scope = nullptr;
           \t\tif (!scope)
@@ -43,30 +48,28 @@ jobs:
           \t\t\tif (auto module = GetModuleHandleW(L"WW2ShadowProbe.dll"))
           \t\t\t\tscope = reinterpret_cast<ScopeFn>(GetProcAddress(module, "WW2GpuScope"));
           \t\t}
-          \t\tif (!scope) { LOG_ONCE("WW2 v17.2 scope export missing"); return false; }
+          \t\tif (!scope) { LOG_ONCE("WW2 v18a scope export missing"); return false; }
           \t\tconst bool selected = scope() != FALSE;
-          \t\tif (selected) { LOG_ONCE("WW2 v17.2 aircraft scope received"); }
+          \t\tif (selected) { LOG_ONCE("WW2 v18a aircraft scope received"); }
           \t\treturn selected;
           \t}
 
           \tHANDLE DrawPrimitive::beginWw2Test(bool& bound)
           \t{
           \t\tbound = false;\n\t\tif (!m_ww2Batch) return nullptr;
-          \t\tif (!(GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
-          \t\t\t!(GetAsyncKeyState(VK_SHIFT) & 0x8000) || !(GetAsyncKeyState('G') & 0x8000)) return nullptr;
           \t\tif (!m_ww2Attempted)
           \t\t{
           \t\t\tm_ww2Attempted = true;
           \t\t\tD3DDDIARG_CREATEPIXELSHADER data = {};
           \t\t\tdata.CodeSize = sizeof(g_psWW2Checker);
           \t\t\tHRESULT hr = m_origVtable.pfnCreatePixelShader(m_device, &data, reinterpret_cast<const UINT*>(g_psWW2Checker));
-          \t\t\tLOG_INFO << "WW2 v17.2 create HRESULT=" << hr << " handle=" << data.ShaderHandle;
+          \t\t\tLOG_INFO << "WW2 v18a create HRESULT=" << hr << " handle=" << data.ShaderHandle;
           \t\t\tif (SUCCEEDED(hr)) m_ww2Shader = data.ShaderHandle;
           \t\t}
           \t\tif (!m_ww2Shader) return nullptr;
           \t\tHANDLE previous = m_device.getState().getCurrentState().pixelShader;
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, m_ww2Shader);
-          \t\tLOG_ONCE("WW2 v17.2 bind HRESULT=" << hr);
+          \t\tLOG_ONCE("WW2 v18a bind HRESULT=" << hr);
           \t\tbound = SUCCEEDED(hr);
           \t\treturn previous;
           \t}
@@ -75,7 +78,7 @@ jobs:
           \t{
           \t\tif (!bound) return;
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, previous);
-          \t\tLOG_ONCE("WW2 v17.2 draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
+          \t\tLOG_ONCE("WW2 v18a draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
           \t}
 
           """
@@ -97,9 +100,13 @@ jobs:
           needle='<FxCompile Include="Shaders\\AlphaBlend.hlsl" />'
           s=replace(s,needle,needle+'\n    <FxCompile Include="Shaders\\WW2Checker.hlsl" />')
           p.write_text(s,encoding='utf-8')
-          Path('DDrawCompat/Shaders/WW2Checker.hlsl').write_text('float4 main(float2 pos : VPOS) : COLOR0 { float c = fmod(floor(pos.x / 8.0) + floor(pos.y / 8.0), 2.0); return lerp(float4(0.1,0.1,0.1,1), float4(1,0,1,1), c); }\n')
-          '@ | Set-Content -Encoding utf8 patch_v172.py
-          python patch_v172.py
+          Path('DDrawCompat/Shaders/WW2Checker.hlsl').write_text('float4 main(float4 p : TEXCOORD7) : COLOR0 { float3 bands = 0.2 + 0.8 * step(0.5, frac(p.xyz * 0.5)); return float4(bands,1); }\n')
+          p=Path('DDrawCompat/Shaders/VertexFixup.hlsl')
+          s=p.read_text(encoding='utf-8-sig')
+          s=replace(s,'    return o;', '    o.tex[7] = float4(o.pos.x, o.pos.y, o.pos.w, 1);\n    return o;')
+          p.write_text(s,encoding='utf-8')
+          '@ | Set-Content -Encoding utf8 patch_v18a.py
+          python patch_v18a.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile
         shell: pwsh
@@ -108,6 +115,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: DDrawCompat-v17.2-x86
+          name: DDrawCompat-v18a-x86
           path: '**/ddraw.dll'
           if-no-files-found: error
