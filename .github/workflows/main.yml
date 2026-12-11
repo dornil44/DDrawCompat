@@ -1,0 +1,45 @@
+
+name: Build DDrawCompat
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Download original source
+        uses: actions/checkout@v4
+        with:
+          repository: narzoul/DDrawCompat
+          ref: v0.7.1
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Find build files
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse -Include *.sln,*.vcxproj
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include"
+
+      - name: Compile DDrawCompat
+        shell: pwsh
+        run: |
+          $solution = Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1
+          if (-not $solution) {
+            throw "Solution file not found"
+          }
+          msbuild $solution.FullName /m /p:Configuration=Release /p:Platform=Win32
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload compiled DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: DDrawCompat-x86
+          path: '**/ddraw.dll'
+          if-no-files-found: error
