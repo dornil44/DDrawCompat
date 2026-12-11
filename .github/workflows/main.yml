@@ -18,7 +18,7 @@ jobs:
           from pathlib import Path
           p=Path('DDrawCompat/D3dDdi/DrawPrimitive.cpp')
           s=p.read_text(encoding='utf-8-sig')
-          s=s.replace('#include <algorithm>', '#include <algorithm>\n#include <Shaders/WW2Checker.h>',1)
+          s=s.replace('#include <D3dDdi/Resource.h>', '#include <D3dDdi/Resource.h>\n#include <Shaders/WW2Checker.h>',1)
           needle='\t\tauto indexCount = getVertexCount(data.PrimitiveType, data.PrimitiveCount);'
           assert s.count(needle)==1
           s=s.replace(needle, '\t\tusing ScopeFn = BOOL (__cdecl*)();\n\t\tstatic ScopeFn scope = nullptr;\n\t\tif (!scope && (GetAsyncKeyState(\'G\') & 0x8000))\n\t\t{\n\t\t\tif (auto module = GetModuleHandleW(L"WW2ShadowProbe.dll"))\n\t\t\t\tscope = reinterpret_cast<ScopeFn>(GetProcAddress(module, "WW2GpuScope"));\n\t\t}\n\t\tconst bool checker = !flagBuffer && scope && scope() && data.PrimitiveType >= D3DPT_TRIANGLELIST;\n\t\tif (checker) flushPrimitives();\n' + needle)
