@@ -1,4 +1,4 @@
-name: Build DDrawCompat v18b
+name: Build DDrawCompat v18b1
 on:
   workflow_dispatch:
 jobs:
@@ -11,7 +11,7 @@ jobs:
           ref: v0.7.1
           submodules: recursive
       - uses: microsoft/setup-msbuild@v2
-      - name: Apply v18b shader patch
+      - name: Apply v18b1 shader patch
         shell: pwsh
         run: |
           @'
@@ -38,7 +38,7 @@ jobs:
           \t\tstatic bool enabled = false;
           \t\tstatic bool wasDown = false;
           \t\tconst bool down = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState('G') & 0x8000);
-          \t\tif (down && !wasDown) { enabled = !enabled; MessageBeep(enabled ? MB_OK : MB_ICONEXCLAMATION); LOG_INFO << "WW2 v18b enabled=" << enabled; }
+          \t\tif (down && !wasDown) { enabled = !enabled; MessageBeep(enabled ? MB_OK : MB_ICONEXCLAMATION); LOG_INFO << "WW2 v18b1 enabled=" << enabled; }
           \t\twasDown = down;
           \t\tusing EnableFn = void (__cdecl*)(BOOL);
           \t\tif (auto module = GetModuleHandleW(L"WW2ShadowProbe.dll"))
@@ -51,9 +51,9 @@ jobs:
           \t\t\tif (auto module = GetModuleHandleW(L"WW2ShadowProbe.dll"))
           \t\t\t\tscope = reinterpret_cast<ScopeFn>(GetProcAddress(module, "WW2GpuScope"));
           \t\t}
-          \t\tif (!scope) { LOG_ONCE("WW2 v18b scope export missing"); return false; }
+          \t\tif (!scope) { LOG_ONCE("WW2 v18b1 scope export missing"); return false; }
           \t\tconst bool selected = scope() != FALSE;
-          \t\tif (selected) { LOG_ONCE("WW2 v18b aircraft scope received"); }
+          \t\tif (selected) { LOG_ONCE("WW2 v18b1 aircraft scope received"); }
           \t\treturn selected;
           \t}
 
@@ -66,7 +66,7 @@ jobs:
           \t\t\tD3DDDIARG_CREATEPIXELSHADER data = {};
           \t\t\tdata.CodeSize = sizeof(g_psWW2Checker);
           \t\t\tHRESULT hr = m_origVtable.pfnCreatePixelShader(m_device, &data, reinterpret_cast<const UINT*>(g_psWW2Checker));
-          \t\t\tLOG_INFO << "WW2 v18b create HRESULT=" << hr << " handle=" << data.ShaderHandle;
+          \t\t\tLOG_INFO << "WW2 v18b1 create HRESULT=" << hr << " handle=" << data.ShaderHandle;
           \t\t\tif (SUCCEEDED(hr)) m_ww2Shader = data.ShaderHandle;
           \t\t}
           \t\tif (!m_ww2Shader) return nullptr;
@@ -79,7 +79,7 @@ jobs:
           \t\tif (FAILED(m_origVtable.pfnSetPixelShaderConst(m_device, &args, constants))) return nullptr;
           \t\tHANDLE previous = m_device.getState().getCurrentState().pixelShader;
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, m_ww2Shader);
-          \t\tLOG_ONCE("WW2 v18b bind HRESULT=" << hr);
+          \t\tLOG_ONCE("WW2 v18b1 bind HRESULT=" << hr);
           \t\tbound = SUCCEEDED(hr);
           \t\treturn previous;
           \t}
@@ -88,7 +88,7 @@ jobs:
           \t{
           \t\tif (!bound) return;
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, previous);
-          \t\tLOG_ONCE("WW2 v18b draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
+          \t\tLOG_ONCE("WW2 v18b1 draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
           \t}
 
           """
@@ -110,13 +110,13 @@ jobs:
           needle='<FxCompile Include="Shaders\\AlphaBlend.hlsl" />'
           s=replace(s,needle,needle+'\n    <FxCompile Include="Shaders\\WW2Checker.hlsl" />')
           p.write_text(s,encoding='utf-8')
-          Path('DDrawCompat/Shaders/WW2Checker.hlsl').write_text('sampler2D tex : register(s0); float4 tri[144] : register(c32); float4 info : register(c176); float4 ray : register(c177); float4 main(float4 p:TEXCOORD7,float2 uv:TEXCOORD0,float4 diffuse:COLOR0):COLOR0 { float shadow=1; [loop] for(int i=0;i<(int)info.x;i++){float3 a=tri[i*3].xyz;float3 e=tri[i*3+1].xyz-a;float3 f=tri[i*3+2].xyz-a;float3 q=cross(ray.xyz,f);float det=dot(e,q);if(abs(det)>0.000001){float3 s=p.xyz-a;float u=dot(s,q)/det;float3 r=cross(s,e);float v=dot(ray.xyz,r)/det;float t=dot(f,r)/det;if(u>=0 && v>=0 && u+v<=1 && t>0.15 && t<30){shadow=0.35;break;}}}float4 col=tex2D(tex,uv)*diffuse;return float4(col.rgb*shadow,col.a); }\n')
+          Path('DDrawCompat/Shaders/WW2Checker.hlsl').write_text('sampler2D tex : register(s0); float4 tri[24] : register(c32); float4 info : register(c176); float4 ray : register(c177); bool hit(float3 p,float3 a,float3 b,float3 c) { float3 e=b-a,f=c-a,q=cross(ray.xyz,f); float det=dot(e,q); if(abs(det)<0.000001) return false; float3 s=p-a,r=cross(s,e); float u=dot(s,q)/det,v=dot(ray.xyz,r)/det,t=dot(f,r)/det; return u>=0 && v>=0 && u+v<=1 && t>0.15 && t<30; } float4 main(float4 p:TEXCOORD7,float2 uv:TEXCOORD0,float4 diffuse:COLOR0):COLOR0 { float4 col=tex2D(tex,uv)*diffuse; [branch] if(info.x>0 && hit(p.xyz,tri[0].xyz,tri[1].xyz,tri[2].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>1 && hit(p.xyz,tri[3].xyz,tri[4].xyz,tri[5].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>2 && hit(p.xyz,tri[6].xyz,tri[7].xyz,tri[8].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>3 && hit(p.xyz,tri[9].xyz,tri[10].xyz,tri[11].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>4 && hit(p.xyz,tri[12].xyz,tri[13].xyz,tri[14].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>5 && hit(p.xyz,tri[15].xyz,tri[16].xyz,tri[17].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>6 && hit(p.xyz,tri[18].xyz,tri[19].xyz,tri[20].xyz)) return float4(col.rgb*0.35,col.a); [branch] if(info.x>7 && hit(p.xyz,tri[21].xyz,tri[22].xyz,tri[23].xyz)) return float4(col.rgb*0.35,col.a); return col; }\n')
           p=Path('DDrawCompat/Shaders/VertexFixup.hlsl')
           s=p.read_text(encoding='utf-8-sig')
           s=replace(s,'    return o;', '    o.tex[7] = float4(o.pos.x, o.pos.y, o.pos.w, 1);\n    return o;')
           p.write_text(s,encoding='utf-8')
-          '@ | Set-Content -Encoding utf8 patch_v18b.py
-          python patch_v18b.py
+          '@ | Set-Content -Encoding utf8 patch_v18b1.py
+          python patch_v18b1.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile
         shell: pwsh
@@ -125,6 +125,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: DDrawCompat-v18b-x86
+          name: DDrawCompat-v18b1-x86
           path: '**/ddraw.dll'
           if-no-files-found: error
