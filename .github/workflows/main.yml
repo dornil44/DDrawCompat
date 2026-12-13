@@ -1,4 +1,4 @@
-name: Build DDrawCompat v18b
+name: Build DDrawCompat v18c
 on:
   workflow_dispatch:
 jobs:
@@ -68,7 +68,7 @@ jobs:
           \t\t}
           \t\tif (!m_ww2Shader) return nullptr;
           \t\tHANDLE previous = m_device.getState().getCurrentState().pixelShader;
-          \t\tif (!previous || previous == reinterpret_cast<HANDLE>(0xBAADBAAD)) { static int skipped = 0; if (skipped++ < 40) LOG_INFO << "WW2 v18b skipped batch: no usable current pixel shader " << previous; return nullptr; }
+          \t\tif (!previous || previous == reinterpret_cast<HANDLE>(0xBAADBAAD)) { static int skipped = 0; if (skipped++ < 40) LOG_INFO << "WW2 v18c skipped batch: no usable current pixel shader " << previous; return nullptr; }
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, m_ww2Shader);
           \t\tLOG_ONCE("WW2 v18a bind HRESULT=" << hr);
           \t\tbound = SUCCEEDED(hr);
@@ -80,8 +80,7 @@ jobs:
           \t\tif (!bound) return;
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, previous);
           \t\tLOG_ONCE("WW2 v18a draw HRESULT=" << drawResult << " restore HRESULT=" << hr);
-          \t\tstatic int restored = 0; if (restored++ < 40) LOG_INFO << "WW2 v18b restore previous=" << previous << " hr=" << hr;
-          \t\tm_device.getState().ww2ForceShaderReapply();
+          \t\tstatic int restored = 0; if (restored++ < 40) LOG_INFO << "WW2 v18c restore previous=" << previous << " hr=" << hr;
           \t}
 
           """
@@ -108,15 +107,6 @@ jobs:
           s=p.read_text(encoding='utf-8-sig')
           s=replace(s,'    return o;', '    o.tex[7] = float4(o.pos.x, o.pos.y, o.pos.w, 1);\n    return o;')
           p.write_text(s,encoding='utf-8')
-          p=Path('DDrawCompat/D3dDdi/DeviceState.h')
-          s=p.read_text(encoding='utf-8-sig')
-          s=replace(s,'const State& getCurrentState() const { return m_current; }','const State& getCurrentState() const { return m_current; }\n\t\tvoid ww2ForceShaderReapply();')
-          p.write_text(s,encoding='utf-8')
-          p=Path('DDrawCompat/D3dDdi/DeviceState.cpp')
-          s=p.read_text(encoding='utf-8-sig')
-          a='void DeviceState::setPixelShader(HANDLE shader)'
-          s=replace(s,a,'void DeviceState::ww2ForceShaderReapply()\n\t{\n\t\tm_current.pixelShader = DELETED_RESOURCE;\n\t\tm_changedStates |= CS_SHADER;\n\t}\n\n\t'+a)
-          p.write_text(s,encoding='utf-8')
           '@ | Set-Content -Encoding utf8 patch_v18a.py
           python patch_v18a.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -127,6 +117,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: DDrawCompat-v18b-x86
+          name: DDrawCompat-v18c-x86
           path: '**/ddraw.dll'
           if-no-files-found: error
