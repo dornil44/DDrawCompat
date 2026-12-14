@@ -1,4 +1,4 @@
-name: Build DDrawCompat v18e
+name: Build DDrawCompat v18f
 on:
   workflow_dispatch:
 jobs:
@@ -50,7 +50,12 @@ jobs:
           \t\t\t\tscope = reinterpret_cast<ScopeFn>(GetProcAddress(module, "WW2GpuScope"));
           \t\t}
           \t\tif (!scope) { LOG_ONCE("WW2 v18a scope export missing"); return false; }
-          \t\tconst bool selected = scope() != FALSE;
+          \t\tstatic bool useTag = true; static bool yWas = false; const bool yDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState('Y') & 0x8000); if (yDown && !yWas) { useTag = !useTag; MessageBeep(MB_OK); LOG_INFO << "WW2 v18f useTag=" << useTag; } yWas = yDown;
+          \t\tconst bool flag = scope() != FALSE;
+          \t\tconst bool tag = m_device.getState().getAppState().renderState[D3DDDIRS_STIPPLEPATTERN00] == 0x57570001u;
+          \t\tif (tag) { LOG_ONCE("WW2 v18f ordered aircraft tag observed"); }
+          \t\tstatic unsigned long long both = 0, onlyFlag = 0, onlyTag = 0; if (flag && tag) ++both; else if (flag) ++onlyFlag; else if (tag) ++onlyTag; static ULONGLONG nextLog = 0; { ULONGLONG t = GetTickCount64(); if (t >= nextLog) { if (nextLog) LOG_INFO << "WW2 v18f tag stats: both=" << both << " onlyThreadFlag=" << onlyFlag << " onlyTag=" << onlyTag; both = onlyFlag = onlyTag = 0; nextLog = t + 1000; } }
+          \t\tconst bool selected = useTag ? tag : flag;
           \t\t++g_ww2Calls; if (selected) ++g_ww2Trues;
           \t\tif (selected) { LOG_ONCE("WW2 v18a aircraft scope received"); }
           \t\treturn selected;
