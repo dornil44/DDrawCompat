@@ -1,4 +1,4 @@
-name: Build DDrawCompat v18d
+name: Build DDrawCompat v18e
 on:
   workflow_dispatch:
 jobs:
@@ -33,7 +33,7 @@ jobs:
           \t\tif (m_ww2Shader) m_origVtable.pfnDeletePixelShader(m_device, m_ww2Shader);
           \t}
 
-          \tstatic unsigned long long g_ww2Calls = 0, g_ww2Trues = 0, g_ww2Flush = 0, g_ww2SelFlush = 0, g_ww2Bound = 0; static ULONGLONG g_ww2Next = 0;
+          \tstatic unsigned long long g_ww2Calls = 0, g_ww2Trues = 0, g_ww2Flush = 0, g_ww2SelFlush = 0, g_ww2Bound = 0; static ULONGLONG g_ww2Next = 0; static bool g_ww2Ever = false;
           \tbool DrawPrimitive::ww2Scope()
           \t{
           \t\tstatic bool enabled = false;
@@ -58,7 +58,7 @@ jobs:
 
           \tHANDLE DrawPrimitive::beginWw2Test(bool& bound)
           \t{
-          \t\tbound = false;\n\t\t++g_ww2Flush; if (m_ww2Batch) ++g_ww2SelFlush; if (g_ww2Calls) { ULONGLONG now = GetTickCount64(); if (now >= g_ww2Next) { if (g_ww2Next) LOG_INFO << "WW2 v18d per-second: scopeCalls=" << g_ww2Calls << " scopeTrue=" << g_ww2Trues << " flushes=" << g_ww2Flush << " selectedFlushes=" << g_ww2SelFlush << " bound=" << g_ww2Bound; g_ww2Calls = g_ww2Trues = g_ww2Flush = g_ww2SelFlush = g_ww2Bound = 0; g_ww2Next = now + 1000; } } if (!m_ww2Batch) return nullptr;
+          \t\tbound = false;\n\t\t++g_ww2Flush; if (m_ww2Batch) ++g_ww2SelFlush; if (g_ww2Calls) { ULONGLONG now = GetTickCount64(); if (now >= g_ww2Next) { if (g_ww2Next) LOG_INFO << "WW2 v18d per-second: scopeCalls=" << g_ww2Calls << " scopeTrue=" << g_ww2Trues << " flushes=" << g_ww2Flush << " selectedFlushes=" << g_ww2SelFlush << " bound=" << g_ww2Bound; g_ww2Calls = g_ww2Trues = g_ww2Flush = g_ww2SelFlush = g_ww2Bound = 0; g_ww2Next = now + 1000; } } if (!m_ww2Batch) { if (g_ww2Ever) { HANDLE cur0 = m_device.getState().getCurrentState().pixelShader; if (cur0 && cur0 != reinterpret_cast<HANDLE>(0xBAADBAAD)) { m_origVtable.pfnSetPixelShader(m_device, cur0); static int reasserted = 0; if (reasserted++ < 60) LOG_INFO << "WW2 v18e unselected flush prims=" << m_batched.primitiveCount << " type=" << m_batched.primitiveType << " reassert=" << cur0; } } return nullptr; } { static int selLogged = 0; if (selLogged++ < 120) LOG_INFO << "WW2 v18e selected flush prims=" << m_batched.primitiveCount << " type=" << m_batched.primitiveType << " cur=" << m_device.getState().getCurrentState().pixelShader; }
           \t\tif (!m_ww2Attempted)
           \t\t{
           \t\t\tm_ww2Attempted = true;
@@ -73,7 +73,7 @@ jobs:
           \t\tif (!previous || previous == reinterpret_cast<HANDLE>(0xBAADBAAD)) { static int skipped = 0; if (skipped++ < 40) LOG_INFO << "WW2 v18d skipped batch: no usable current pixel shader " << previous; return nullptr; }
           \t\tHRESULT hr = m_origVtable.pfnSetPixelShader(m_device, m_ww2Shader);
           \t\tLOG_ONCE("WW2 v18a bind HRESULT=" << hr);
-          \t\tbound = SUCCEEDED(hr); if (bound) ++g_ww2Bound;
+          \t\tbound = SUCCEEDED(hr); if (bound) { ++g_ww2Bound; g_ww2Ever = true; }
           \t\treturn previous;
           \t}
 
